@@ -23,8 +23,7 @@
     "bootstrap": "^5.3.2",
     "bootstrap-icons": "^1.11.3",
     "buffer": "^6.0.3",
-    "c-viz": "^0.1.2",
-    "hex-editor-react": "^0.1.0",
+    "c-interpreter": "file:../c-slang/c-interpreter",
     "lodash": "^4.17.21",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
@@ -36,9 +35,15 @@
   "scripts": {
     "predeploy": "npm run build",
     "deploy": "gh-pages -d build",
+    "build:interpreter": "node scripts/build-interpreter.cjs",
+    "prestart": "npm run build:interpreter",
     "start": "BROWSER=none PUBLIC_URL=http://localhost:3000 react-scripts start",
+    "prebuild": "npm run build:interpreter",
     "build": "react-scripts build",
+    "pretest": "npm run build:interpreter",
     "test": "react-scripts test",
+    "test:interpreter": "npm run build:interpreter && node --test scripts/interpreter.test.cjs",
+    "test:build": "node --test scripts/publish-interpreter.test.cjs",
     "eject": "react-scripts eject"
   },
   "eslintConfig": {

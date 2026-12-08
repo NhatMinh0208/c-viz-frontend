@@ -2,10 +2,10 @@ import React, { ReactNode, useContext, useId } from "react";
 import { decimalAddressToHex } from "../../utils/utils";
 import { drawUninitBytes } from "../../utils/object";
 import { RuntimeViewContext } from "../../App";
-import { RuntimeView } from "c-viz/lib/interpreter/runtime";
-import { NO_EFFECTIVE_TYPE } from "c-viz/lib/interpreter/effectiveTypeTable";
+import { RuntimeView } from "c-interpreter/lib/interpreter/runtime";
+import { NO_EFFECTIVE_TYPE } from "c-interpreter/lib/interpreter/effectiveTypeTable";
 import RuntimeObject from "./RuntimeObject";
-import { RuntimeObject as RuntimeObjectType } from "c-viz/lib/interpreter/object";
+import { RuntimeObject as RuntimeObjectType } from "c-interpreter/lib/interpreter/object";
 
 interface HeapAllocationProps {
   size: number;

@@ -1,5 +1,5 @@
 import React, { Key } from "react";
-import { StashItem, isFunctionDesignator } from "c-viz/lib/interpreter/stash";
+import { StashItem, isFunctionDesignator } from "c-interpreter/lib/interpreter/stash";
 import TemporaryObject from "./components/TemporaryObject";
 import FunctionDesignator from "./components/FunctionDesignator";
 

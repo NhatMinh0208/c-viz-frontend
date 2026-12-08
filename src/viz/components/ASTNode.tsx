@@ -1,22 +1,37 @@
 import React, { useEffect, useId, useRef } from "react";
-import { EditorView } from "@uiw/react-codemirror";
-import { addHighlight, removeHighlight } from "../../utils/utils";
+import { getSourceRange, SourceRange } from "../../utils/executionSource";
 import { Tooltip } from "bootstrap";
 import CodeMirror from "@uiw/react-codemirror";
 import { cpp } from "@codemirror/lang-cpp";
 import JsonView from "react18-json-view";
-import { TypedASTNode as ASTNodeType } from "c-viz/lib/ast/types";
+import { TypedASTNode as ASTNodeType } from "c-interpreter/lib/ast/types";
 
 interface ASTNodeProps {
   node: ASTNodeType;
-  view: EditorView | undefined;
+  executionSource: string | undefined;
+  onHighlight: (range: SourceRange | null) => void;
   asLvalue: boolean;
 }
 
-const ASTNode: React.FC<ASTNodeProps> = ({ node, view, asLvalue }) => {
+const ASTNode: React.FC<ASTNodeProps> = ({
+  node,
+  executionSource,
+  onHighlight,
+  asLvalue,
+}) => {
   const id = useId();
   const { type, start, end, src, ...others } = node;
   const tooltipRef = useRef(null);
+  const range =
+    executionSource === undefined
+      ? null
+      : getSourceRange(node, executionSource);
+  const location =
+    start.line === 0 || end.line === 0
+      ? "Generated node"
+      : range
+        ? "Location in execution source"
+        : "Source location unavailable";
 
   useEffect(() => {
     if (!tooltipRef.current) return;
@@ -35,18 +50,20 @@ const ASTNode: React.FC<ASTNodeProps> = ({ node, view, asLvalue }) => {
       });
     }
     const e = document.getElementById(id);
-    if (e) {
-      e.addEventListener("hide.bs.offcanvas", (event) => t.enable());
-      e.addEventListener("show.bs.offcanvas", (event) => {
-        t.hide();
-        t.disable();
-      });
-    }
-    return () => {
+    const enable = () => t.enable();
+    const hide = () => {
+      t.hide();
       t.disable();
-      if (t2) t2.disable();
     };
-  });
+    e?.addEventListener("hide.bs.offcanvas", enable);
+    e?.addEventListener("show.bs.offcanvas", hide);
+    return () => {
+      e?.removeEventListener("hide.bs.offcanvas", enable);
+      e?.removeEventListener("show.bs.offcanvas", hide);
+      t.dispose();
+      t2?.dispose();
+    };
+  }, [id, src, asLvalue]);
 
   return (
     <span ref={tooltipRef}>
@@ -58,22 +75,24 @@ const ASTNode: React.FC<ASTNodeProps> = ({ node, view, asLvalue }) => {
         }
         data-bs-toggle="offcanvas"
         role="button"
-        onMouseEnter={(e) =>
-          view && addHighlight(view, start.offset, end.offset)
-        }
-        onMouseLeave={(e) =>
-          view && removeHighlight(view, start.offset, end.offset)
-        }
+        onMouseEnter={() => onHighlight(range)}
+        onMouseLeave={() => onHighlight(null)}
+        onFocus={() => onHighlight(range)}
+        onBlur={() => onHighlight(null)}
       >
         <div className="d-flex w-100 justify-content-between">
           <h6 className="mb-1 text-truncate">{type}</h6>
-          <span className="badge text-bg-light">
-            <small>
-              {start.line}:
-              <span className="text-secondary">{start.column}</span>
-              {" - "}
-              {end.line}:<span className="text-secondary">{end.column}</span>
-            </small>
+          <span className="badge text-bg-light" title={location}>
+            {range ? (
+              <small>
+                {start.line}:
+                <span className="text-secondary">{start.column}</span>
+                {" - "}
+                {end.line}:<span className="text-secondary">{end.column}</span>
+              </small>
+            ) : (
+              <small>{location}</small>
+            )}
           </span>
         </div>
         <div className="mb-0">
@@ -109,35 +128,48 @@ const ASTNode: React.FC<ASTNodeProps> = ({ node, view, asLvalue }) => {
           <table className="table m-0 align-middle table-sm">
             <tbody>
               <tr>
-                <th scope="row" rowSpan={3}>
-                  Start
+                <th scope="row" colSpan={2}>
+                  Location
                 </th>
-                <th scope="row">Line</th>
-                <td className="w-75">{start.line}</td>
+                <td>
+                  {location}
+                  {range && " (end exclusive)"}
+                </td>
               </tr>
-              <tr>
-                <th scope="row">Col</th>
-                <td>{start.column}</td>
-              </tr>
-              <tr>
-                <th scope="row">Offset</th>
-                <td>{start.offset}</td>
-              </tr>
-              <tr>
-                <th scope="row" rowSpan={3}>
-                  End
-                </th>
-                <th scope="row">Line</th>
-                <td>{end.line}</td>
-              </tr>
-              <tr>
-                <th scope="row">Col</th>
-                <td>{end.column}</td>
-              </tr>
-              <tr>
-                <th scope="row">Offset</th>
-                <td>{end.offset}</td>
-              </tr>
+              {range && (
+                <>
+                  <tr>
+                    <th scope="row" rowSpan={3}>
+                      Start
+                    </th>
+                    <th scope="row">Line</th>
+                    <td className="w-75">{start.line}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Col</th>
+                    <td>{start.column}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Offset</th>
+                    <td>{start.offset}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" rowSpan={3}>
+                      End
+                    </th>
+                    <th scope="row">Line</th>
+                    <td>{end.line}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Col</th>
+                    <td>{end.column}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Offset</th>
+                    <td>{end.offset}</td>
+                  </tr>
+                </>
+              )}
               <tr>
                 <th
                   scope="row"

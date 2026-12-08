@@ -10,11 +10,7 @@
 
 .code-highlight {
   display: inline;
-  padding: 0.25em 0;
   background: #fdfd96;
-  box-shadow:
-    0.5em 0 0 #fdfd96,
-    -0.5em 0 0 #fdfd96;
 }
 
 .tooltip-inner {

@@ -1,4 +1,7 @@
-import { bytesToBigint } from "c-viz/lib/typing/representation";
+import {
+  bytesToBigint,
+  bytesToFloat,
+} from "c-interpreter/lib/typing/representation";
 import {
   ObjectTypeInfo,
   isStructure,
@@ -8,9 +11,10 @@ import {
   isSigned,
   isChar,
   isScalarType,
-} from "c-viz/lib/typing/types";
+  isFloatingType,
+} from "c-interpreter/lib/typing/types";
 import { ReactNode } from "react";
-import { Endianness } from "c-viz/lib/config";
+import { Endianness } from "c-interpreter/lib/config";
 import { decimalAddressToHex, displayBytes } from "./utils";
 
 export const visualizeObject = (
@@ -259,6 +263,10 @@ export const displayValue = (
 ): string => {
   if (bytes.length !== t.size)
     throw new Error("number of bytes do not match type given");
+  if (isFloatingType(t)) {
+    const n = bytesToFloat(bytes, t.type, endianness);
+    return Object.is(n, -0) ? "-0" : n.toString();
+  }
   if (isScalarType(t)) {
     const n = bytesToBigint(bytes, isSigned(t), endianness);
     if (isChar(t)) return "'" + encodeURI(String.fromCharCode(Number(n))) + "'";

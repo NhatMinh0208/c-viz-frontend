@@ -10,6 +10,7 @@
 
 # production
 /build
+/.interpreter-build
 
 # misc
 .DS_Store

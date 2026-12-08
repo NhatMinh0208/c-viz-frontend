@@ -1,12 +1,12 @@
 import {
   Instruction as Inst,
   InstructionType,
-} from "c-viz/lib/interpreter/instructions";
-import { isFunctionDesignator } from "c-viz/lib/interpreter/stash";
-import { getTypeName } from "c-viz/lib/typing/types";
+} from "c-interpreter/lib/interpreter/instructions";
+import { isFunctionDesignator } from "c-interpreter/lib/interpreter/stash";
+import { getTypeName } from "c-interpreter/lib/typing/types";
 import React, { ReactNode, useContext, useEffect, useRef } from "react";
 import { displayValue } from "../../utils/object";
-import { Endianness } from "c-viz/lib/config";
+import { Endianness } from "c-interpreter/lib/config";
 import { EndiannessContext } from "../../App";
 import { Tooltip } from "bootstrap";
 
@@ -40,6 +40,25 @@ const instructions: {
     helperText:
       "Applies the specified binary operator to the top 2 stash items",
     displayArgs: (i) => [i.op],
+  },
+  [InstructionType.LOGICAL]: {
+    displayName: "Logical Operator",
+    helperText: "Evaluates the right operand only when the left requires it",
+    displayArgs: (i) => [i.op, i.right.src],
+  },
+  [InstructionType.INCR_DECR]: {
+    displayName: "Increment / Decrement",
+    helperText: "Updates the operand and yields the old or new value",
+    displayArgs: (i) => [
+      i.op === "+" ? "++" : "--",
+      i.pushOldValue ? "postfix (old value)" : "prefix (new value)",
+    ],
+  },
+  [InstructionType.COMPOUND_ASSIGN]: {
+    displayName: "Compound Assignment",
+    helperText:
+      "Applies the operator and stores the result in the left operand",
+    displayArgs: (i) => [i.op + "="],
   },
   [InstructionType.BRANCH]: {
     displayName: "Branch",
@@ -118,6 +137,12 @@ const instructions: {
     helperText:
       "Pushes another iteration of the loop if the top of the stash has non-zero value",
     displayArgs: (i) => [i.body.src],
+  },
+  [InstructionType.SWITCH]: {
+    displayName: "Switch",
+    helperText:
+      "Selects the matching case or default using the top stash value",
+    displayArgs: () => [],
   },
   [InstructionType.BREAK_MARK]: {
     displayName: "Break Mark",

@@ -1,10 +1,10 @@
-import { StackFrame } from "c-viz/lib/interpreter/stack";
+import { StackFrame } from "c-interpreter/lib/interpreter/stack";
 import React, { useContext } from "react";
 import RuntimeObject from "./components/RuntimeObject";
-import { RuntimeObject as RuntimeObjectType } from "c-viz/lib/interpreter/object";
+import { RuntimeObject as RuntimeObjectType } from "c-interpreter/lib/interpreter/object";
 import { RuntimeViewContext } from "../App";
 import { decimalAddressToHex } from "../utils/utils";
-import { getTypeName } from "c-viz/lib/typing/types";
+import { getTypeName } from "c-interpreter/lib/typing/types";
 
 interface StackProps {
   stack: StackFrame[] | undefined;

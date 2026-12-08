@@ -1,12 +1,12 @@
 import React, { useContext, useEffect, useId, useRef } from "react";
-import { asArrayBuffer, decimalAddressToHex } from "../../utils/utils";
-import { RuntimeObject as RuntimeObjectType } from "c-viz/lib/interpreter/object";
+import { decimalAddressToHex } from "../../utils/utils";
+import { RuntimeObject as RuntimeObjectType } from "c-interpreter/lib/interpreter/object";
 import {
   getTypeName,
   isFunctionTypeInfo,
   isObjectTypeInfo,
   isPointer,
-} from "c-viz/lib/typing/types";
+} from "c-interpreter/lib/typing/types";
 import {
   displayValue,
   drawObjectInline,
@@ -17,10 +17,9 @@ import {
   EndiannessContext,
   RuntimeViewContext,
 } from "../../App";
-import { SHRT_ALIGN } from "c-viz/lib/constants";
+import { SHRT_ALIGN } from "c-interpreter/lib/constants";
 import { Tooltip } from "bootstrap";
-import { HexEditor } from "hex-editor-react";
-import "hex-editor-react/dist/hex-editor.css";
+import ObjectBytes from "./ObjectBytes";
 
 interface RuntimeObjectProps {
   data: RuntimeObjectType;
@@ -163,13 +162,7 @@ const RuntimeObject: React.FC<RuntimeObjectProps> = ({ data }) => {
               <tr>
                 <th scope="row">Object Representation</th>
                 <td className="w-75 text-break">
-                  {/* TODO: fix this "row is undefined" */}
-                  <HexEditor
-                    data={asArrayBuffer(bytes)}
-                    offsetBase={2}
-                    dataBase={2}
-                    bytesPerLine={4}
-                  />
+                  <ObjectBytes bytes={bytes} format={bytesDisplayOpt} />
                 </td>
               </tr>
               <tr>

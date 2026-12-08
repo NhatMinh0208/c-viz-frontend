@@ -1,5 +1,3 @@
-import { EditorView, Decoration } from "@codemirror/view";
-import { StateField, StateEffect, Range } from "@codemirror/state";
 import { BytesDisplayOption } from "../App";
 
 type ErrorWithMessage = {
@@ -29,45 +27,6 @@ function toErrorWithMessage(maybeError: unknown): ErrorWithMessage {
 
 export function getErrorMessage(error: unknown) {
   return toErrorWithMessage(error).message;
-}
-
-const addMarks = StateEffect.define<Range<Decoration>[]>(),
-  filterMarks =
-    StateEffect.define<
-      (from: number, to: number, value: Decoration) => boolean
-    >();
-
-export const markField = StateField.define({
-  create() {
-    return Decoration.none;
-  },
-  update(value, tr) {
-    value = value.map(tr.changes);
-    for (let effect of tr.effects) {
-      if (effect.is(addMarks))
-        value = value.update({ add: effect.value, sort: true });
-      else if (effect.is(filterMarks))
-        value = value.update({ filter: effect.value });
-    }
-    return value;
-  },
-  provide: (f) => EditorView.decorations.from(f),
-});
-
-const strikeMark = Decoration.mark({
-  attributes: { class: "code-highlight" },
-});
-
-export function addHighlight(view: EditorView, from: number, to: number) {
-  view.dispatch({
-    effects: addMarks.of([strikeMark.range(from, to)]),
-  });
-}
-
-export function removeHighlight(view: EditorView, a: number, b: number) {
-  view.dispatch({
-    effects: filterMarks.of((from, to) => to <= a || from >= b),
-  });
 }
 
 export function isVisible(domElement: Element) {
@@ -107,10 +66,4 @@ export function displayBytes(
   return bytes
     .map((i) => i.toString(base).toUpperCase().padStart(padding, "0"))
     .join(sep);
-}
-
-export function asArrayBuffer(bytes: number[]) {
-  const res = new Uint8Array(bytes.length);
-  res.set(bytes, 0);
-  return res;
 }

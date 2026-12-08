@@ -1,11 +1,8 @@
 import React, { useEffect, useRef } from "react";
 import "./App.css";
-import CodeMirror, { EditorView } from "@uiw/react-codemirror";
-import { cpp } from "@codemirror/lang-cpp";
 import Agenda from "./viz/Agenda";
 import "react18-json-view/src/style.css";
-import cviz from "c-viz";
-import { getErrorMessage, markField, randomColor } from "./utils/utils";
+import { getErrorMessage, randomColor } from "./utils/utils";
 import Text from "./viz/Text";
 import Data from "./viz/Data";
 import Stash from "./viz/Stash";
@@ -26,25 +23,68 @@ import Stack from "./viz/Stack";
 import Box from "@mui/material/Box";
 import { MySlider } from "./utils/MySlider";
 import SliderLabel from "./utils/SliderLabel";
-import { Runtime, RuntimeView } from "c-viz/lib/interpreter/runtime";
-import { isInstruction } from "c-viz/lib/interpreter/agenda";
-import { isCallInstruction } from "c-viz/lib/interpreter/instructions";
-import { Endianness } from "c-viz/lib/config";
+import { Runtime, RuntimeView } from "c-interpreter/lib/interpreter/runtime";
+import { isInstruction } from "c-interpreter/lib/interpreter/agenda";
+import { isCallInstruction } from "c-interpreter/lib/interpreter/instructions";
+import { Endianness } from "c-interpreter/lib/config";
 import { displayValue } from "./utils/object";
 import {
   isFunctionDesignator,
   isTemporaryObject,
-} from "c-viz/lib/interpreter/stash";
-import { bytesToBigint } from "c-viz/lib/typing/representation";
-import { isScalarType, isSigned } from "c-viz/lib/typing/types";
+} from "c-interpreter/lib/interpreter/stash";
+import { bytesToBigint } from "c-interpreter/lib/typing/representation";
+import { isScalarType, isSigned } from "c-interpreter/lib/typing/types";
 import Heap from "./viz/Heap";
 import "animate.css";
 import { Popover, Tooltip } from "bootstrap";
 import { Buffer } from "buffer";
 import ReactDOMServer from "react-dom/server";
+import PreprocessorPreview from "./PreprocessorPreview";
+import SourceEditor, { SourceTab } from "./SourceEditor";
+import StatementBreadcrumb from "./StatementBreadcrumb";
+import NotesPanel from "./NotesPanel";
+import { StatementContext, StatementTracker } from "./utils/statement-context";
+import {
+  ExecutionSource,
+  SourceRange,
+  startExecution,
+} from "./utils/executionSource";
 
 const SAMPLES_DIR = "samples/";
 const samples: string[] = [
+  "ca-1-off-by-one.c",
+  "ca-2-unsequenced.c",
+  "ca-3-missed-base-case.c",
+  "week9-sizeof.c",
+  "week9-declaration-scope.c",
+  "week9-integer-conversions.c",
+  "week9-constant-expressions.c",
+  "week9-enum-case.c",
+  "week9-predefined-macros.c",
+  "statement-context.c",
+  "week9-highlight.c",
+  "week9-pointer-hover.c",
+  "week10-string-library.c",
+  "week10-string-overflow.c",
+  "week10-memory-faults.c",
+  "week10-scope.c",
+  "week10-builtin-pointer.c",
+  "week10-unsequenced-fault.c",
+  "week10-chain-spans.c",
+  "b4-conversions.c",
+  "b4-evaluation-order.c",
+  "a7-0-strings.c",
+  "a7-1-line-splicing.c",
+  "a7-2-macros.c",
+  "a7-2-stringize-paste.c",
+  "a7-2-variadic.c",
+  "a7-2-recursion.c",
+  "a7-3-system-includes.c",
+  "a7-4-conditionals.c",
+  "a7-5-predefined.c",
+  "a7-5-pragmas.c",
+  "a7-5-error.c",
+  "a7-6-diagnostics.c",
   "assign.c",
   "blocks.c",
   "cond.c",
@@ -72,6 +112,7 @@ const STEPS_LIMIT = 1000;
 interface Mark {
   value: number;
   label: any;
+  tooltip: string;
 }
 
 const connectorTypes: Record<string, ConnectorSpec> = {
@@ -274,7 +315,14 @@ function onScroll(
 
 function App() {
   const [code, setCode] = React.useState("");
+  const [executionSource, setExecutionSource] =
+    React.useState<ExecutionSource | null>(null);
+  const [sourceTab, setSourceTab] = React.useState<SourceTab>("source");
+  const [highlight, setHighlight] = React.useState<SourceRange | null>(null);
   const [rts, setRts] = React.useState<RuntimeView[]>([]);
+  const [statementContexts, setStatementContexts] = React.useState<
+    (StatementContext | null)[]
+  >([]);
   const [marks, setMarks] = React.useState<Mark[]>([]);
   const [idx, setIdx] = React.useState<number | undefined>(undefined);
   const [error, setError] = React.useState("");
@@ -297,15 +345,45 @@ function App() {
     setCode(val);
   }, []);
 
+  const onHighlight = React.useCallback((range: SourceRange | null) => {
+    setHighlight(range);
+    if (range) setSourceTab("execution");
+  }, []);
+
+  // A step change clears the highlight, except one requested with the jump
+  // (a note selected in the notes panel keeps its source highlighted).
+  const pendingHighlight = useRef<SourceRange | null>(null);
+  useEffect(() => {
+    setHighlight(pendingHighlight.current);
+    if (pendingHighlight.current) setSourceTab("execution");
+    pendingHighlight.current = null;
+  }, [idx, executionSource]);
+
+  const onJump = (step: number, range: SourceRange | null) => {
+    if (step === idx) {
+      onHighlight(range);
+      return;
+    }
+    pendingHighlight.current = range;
+    instance.current?.select().deleteAll();
+    setIdx(step);
+  };
+
   const run = () => {
     const start = Date.now();
     const rts: RuntimeView[] = [];
+    const contexts: (StatementContext | null)[] = [];
     const marks: Mark[] = [];
     let rt: Runtime | undefined;
+    let tracker: StatementTracker;
 
     setRts(rts);
+    setStatementContexts(contexts);
     setMarks(marks);
     setIdx(undefined);
+    setExecutionSource(null);
+    setSourceTab("source");
+    setHighlight(null);
     setError("");
     setExitCode(undefined);
     setTimeTaken(0);
@@ -317,7 +395,14 @@ function App() {
     setRandColors(colors);
 
     try {
-      rt = cviz.run(code, { endianness, UB: { skipStrictAliasingCheck } });
+      const execution = startExecution(code, {
+        endianness,
+        UB: { skipStrictAliasingCheck },
+      });
+      rt = execution.runtime;
+      tracker = new StatementTracker(rt, execution.source.text);
+      setExecutionSource(execution.source);
+      setSourceTab("execution");
     } catch (err) {
       console.error(err);
       setTimeTaken(Date.now() - start);
@@ -325,7 +410,38 @@ function App() {
       setLoading(false);
       return;
     }
+    // Notes come from the finished run: an evaluation-order note is dated to
+    // the step that chose the order, earlier than the step that raised it.
+    const finish = () => {
+      const notes = rts[rts.length - 1]?.notes ?? [];
+      for (const note of notes) {
+        if (note.phase !== "runtime") continue;
+        // A note mark replaces a call mark on the same step, keeping its text.
+        const existing = marks.find((m) => m.value === note.firstStep);
+        const tooltip = [existing?.tooltip, note.message]
+          .filter((s) => s !== undefined)
+          .join("\n");
+        const mark: Mark = {
+          value: note.firstStep,
+          tooltip,
+          label: (
+            <SliderLabel
+              tooltip={tooltip}
+              variant="note"
+              label={"Note at step " + note.firstStep}
+            />
+          ),
+        };
+        if (existing) marks[marks.indexOf(existing)] = mark;
+        else marks.push(mark);
+      }
+      setTimeTaken(Date.now() - start);
+      setIdx(rts.length - 1);
+      setLoading(false);
+    };
+
     rts.push(new RuntimeView(rt));
+    contexts.push(tracker.current);
     for (let i = 0; i < STEPS_LIMIT; i++) {
       const nextItem = rt.agenda.peek();
       if (isInstruction(nextItem) && isCallInstruction(nextItem)) {
@@ -354,32 +470,27 @@ function App() {
         marks.push({
           value: i,
           label: <SliderLabel tooltip={t} />,
+          tooltip: t,
         });
       }
       try {
-        rt.next();
+        tracker.next();
       } catch (err) {
         console.error(err);
-        setTimeTaken(Date.now() - start);
         setError(getErrorMessage(err));
-        setIdx(rts.length - 1);
-        setLoading(false);
+        finish();
         return;
       }
-      const v = new RuntimeView(rt);
-      rts.push(v);
+      rts.push(new RuntimeView(rt));
+      contexts.push(tracker.current);
       if (rt.exitCode !== undefined) {
-        setTimeTaken(Date.now() - start);
         setExitCode(rt.exitCode);
-        setIdx(rts.length - 1);
-        setLoading(false);
+        finish();
         return;
       }
     }
-    setTimeTaken(Date.now() - start);
     setError("Steps limit (" + STEPS_LIMIT + ") exceeded");
-    setIdx(rts.length - 1);
-    setLoading(false);
+    finish();
   };
 
   const encode = (code: string) =>
@@ -392,83 +503,79 @@ function App() {
     return Buffer.from(decodeURIComponent(base64url), "base64").toString();
   };
 
-  let viewRef = useRef<EditorView>();
   let instance = useRef<BrowserJsPlumbInstance>();
-  let listManager = useRef<JsPlumbListManager>();
   let observer = useRef<IntersectionObserver>();
   let p = useRef<Popover>();
 
   useEffect(() => {
     setCode(getCodeFromURL());
 
-    if (popoverRef.current)
-      p.current = new Popover(popoverRef.current, {
-        placement: "top",
-        html: true,
-        content: "",
-        title: "Permanent link",
-        sanitize: false,
-        trigger: "click",
-      });
+    const popover = popoverRef.current
+      ? new Popover(popoverRef.current, {
+          placement: "top",
+          html: true,
+          content: "",
+          title: "Permanent link",
+          sanitize: false,
+          trigger: "click",
+        })
+      : undefined;
+    p.current = popover;
 
     const canvas = document.getElementById("canvas");
     if (!canvas) throw new Error("canvas not found");
 
-    instance.current = newInstance({
+    const plumb = newInstance({
       container: canvas,
       elementsDraggable: false,
     });
-    listManager.current = new JsPlumbListManager(instance.current);
+    instance.current = plumb;
+    const lists = new JsPlumbListManager(plumb);
 
     const textList = document.getElementById("text-list");
     if (textList)
-      listManager.current.addList(textList, {
+      lists.addList(textList, {
         endpoint: { type: "Dot", options: { cssClass: "red-endpoint" } },
       });
 
     const dataList = document.getElementById("data-list");
     if (dataList)
-      listManager.current.addList(dataList, {
+      lists.addList(dataList, {
         endpoint: { type: "Dot", options: { cssClass: "red-endpoint" } },
       });
 
     const stashList = document.getElementById("stash-list");
     if (stashList)
-      listManager.current.addList(stashList, {
+      lists.addList(stashList, {
         endpoint: { type: "Dot", options: { cssClass: "red-endpoint" } },
       });
 
     const stackList = document.getElementById("stack-list");
     if (stackList)
-      listManager.current.addList(stackList, {
+      lists.addList(stackList, {
         endpoint: { type: "Dot", options: { cssClass: "red-endpoint" } },
       });
 
     const agendaList = document.getElementById("agenda-list");
-    // if (agendaList)
-    //   listManager.current.addList(agendaList, {
-    //     endpoint: { type: "Dot", options: { cssClass: "red-endpoint" } },
-    //   });
-    agendaList?.addEventListener("scroll", () => {
-      instance.current?.repaintEverything();
-    });
+    const repaint = () => plumb?.repaintEverything();
+    agendaList?.addEventListener("scroll", repaint);
 
     const heapList = document.getElementById("heap-list");
     if (heapList)
-      listManager.current.addList(heapList, {
+      lists.addList(heapList, {
         endpoint: { type: "Dot", options: { cssClass: "red-endpoint" } },
       });
 
-    observer.current = new IntersectionObserver(
-      (entries) =>
-        entries.forEach((entry) => onScroll(entry, instance.current)),
+    const intersectionObserver = new IntersectionObserver(
+      (entries) => entries.forEach((entry) => onScroll(entry, plumb)),
       {
         root: null,
         threshold: 0,
       },
     );
+    observer.current = intersectionObserver;
 
-    let t: Tooltip;
+    let t: Tooltip | undefined;
     if (redrawArrowTooltipRef.current)
       t = new Tooltip(redrawArrowTooltipRef.current, {
         title: "Redraw arrows",
@@ -477,8 +584,21 @@ function App() {
       });
 
     return () => {
-      p.current?.disable();
-      if (t) t.disable();
+      popover?.dispose();
+      t?.dispose();
+      intersectionObserver.disconnect();
+      agendaList?.removeEventListener("scroll", repaint);
+      [textList, dataList, stashList, stackList, heapList].forEach((list) => {
+        if (list) lists.removeList(list);
+      });
+      // Preserve React's elements: jsPlumb.destroy() removes managed DOM nodes.
+      canvas.querySelectorAll("[data-jtk-managed]").forEach((el) =>
+        plumb?.unmanage(el),
+      );
+      plumb?.destroy();
+      instance.current = undefined;
+      observer.current = undefined;
+      p.current = undefined;
     };
   }, []);
 
@@ -523,7 +643,7 @@ function App() {
             viewBox="0 0 16 16"
           >
             <path
-              fill-rule="evenodd"
+              fillRule="evenodd"
               d="M4 2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm2-1a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1zM2 5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1h1v1a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1v1z"
             />
           </svg>
@@ -653,12 +773,13 @@ function App() {
       <div className="container-fluid" id="container">
         <div className="row g-1 my-5">
           <div className="col-4">
-            <CodeMirror
-              value={code}
-              height="500px"
-              extensions={[cpp(), markField]}
+            <SourceEditor
+              source={code}
               onChange={onChange}
-              onCreateEditor={(view, state) => (viewRef.current = view)}
+              execution={executionSource}
+              tab={sourceTab}
+              onTabChange={setSourceTab}
+              highlight={highlight}
             />
             <div className="container text-center my-3">
               <div className="row row-cols-auto justify-content-center">
@@ -666,6 +787,9 @@ function App() {
                   <button type="button" className="btn btn-dark" onClick={run}>
                     Run
                   </button>
+                </div>
+                <div className="col px-1">
+                  <PreprocessorPreview source={code} />
                 </div>
                 <div className="col px-1">
                   <button
@@ -699,7 +823,7 @@ function App() {
                       viewBox="0 0 16 16"
                     >
                       <path
-                        fill-rule="evenodd"
+                        fillRule="evenodd"
                         d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z"
                       />
                       <path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466" />
@@ -767,7 +891,7 @@ function App() {
                     viewBox="0 0 16 16"
                   >
                     <path
-                      fill-rule="evenodd"
+                      fillRule="evenodd"
                       d="M1.114 8.063V7.9c1.005-.102 1.497-.615 1.497-1.6V4.503c0-1.094.39-1.538 1.354-1.538h.273V2h-.376C2.25 2 1.49 2.759 1.49 4.352v1.524c0 1.094-.376 1.456-1.49 1.456v1.299c1.114 0 1.49.362 1.49 1.456v1.524c0 1.593.759 2.352 2.372 2.352h.376v-.964h-.273c-.964 0-1.354-.444-1.354-1.538V9.663c0-.984-.492-1.497-1.497-1.6M14.886 7.9v.164c-1.005.103-1.497.616-1.497 1.6v1.798c0 1.094-.39 1.538-1.354 1.538h-.273v.964h.376c1.613 0 2.372-.759 2.372-2.352v-1.524c0-1.094.376-1.456 1.49-1.456v-1.3c-1.114 0-1.49-.362-1.49-1.456V4.352C14.51 2.759 13.75 2 12.138 2h-.376v.964h.273c.964 0 1.354.444 1.354 1.538V6.3c0 .984.492 1.497 1.497 1.6M7.5 11.5V9.207l-1.621 1.621-.707-.707L6.792 8.5H4.5v-1h2.293L5.172 5.879l.707-.707L7.5 6.792V4.5h1v2.293l1.621-1.621.707.707L9.208 7.5H11.5v1H9.207l1.621 1.621-.707.707L8.5 9.208V11.5z"
                     />
                   </svg>
@@ -951,6 +1075,19 @@ function App() {
                         </pre>
                       </div>
                     </div>
+                  )}
+                  {idx !== undefined && (
+                    <NotesPanel
+                      notes={rts[rts.length - 1].notes.filter(
+                        (n) => n.firstStep <= idx,
+                      )}
+                      source={executionSource?.text ?? null}
+                      statementRange={(step) =>
+                        statementContexts[step]?.range ?? null
+                      }
+                      onHighlight={onHighlight}
+                      onJump={onJump}
+                    />
                   )}
                 </div>
               </div>
@@ -1165,6 +1302,17 @@ function App() {
                         />
                       </div>
                       <div className="col-3 viz">
+                        <StatementBreadcrumb
+                          context={
+                            idx === undefined ? null : statementContexts[idx]
+                          }
+                          recorded={idx !== undefined}
+                          finished={
+                            idx === rts.length - 1 && exitCode !== undefined
+                          }
+                          stopped={idx === rts.length - 1 && error !== ""}
+                          onHighlight={onHighlight}
+                        />
                         <Agenda
                           agenda={
                             idx === undefined ? undefined : rts[idx].agenda
@@ -1172,7 +1320,8 @@ function App() {
                           lvalueFlags={
                             idx === undefined ? undefined : rts[idx].lvalueFlags
                           }
-                          view={viewRef.current}
+                          executionSource={executionSource?.text}
+                          onHighlight={onHighlight}
                           colors={randColors}
                         />
                       </div>

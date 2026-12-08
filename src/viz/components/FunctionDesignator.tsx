@@ -1,10 +1,10 @@
-import { FunctionDesignator as FunctionDesignatorType } from "c-viz/lib/interpreter/object";
-import { getTypeName, isSigned, shortInt } from "c-viz/lib/typing/types";
+import { FunctionDesignator as FunctionDesignatorType } from "c-interpreter/lib/interpreter/object";
+import { getTypeName, isSigned, shortInt } from "c-interpreter/lib/typing/types";
 import React, { useContext, useId } from "react";
 import { decimalAddressToHex } from "../../utils/utils";
 import { EndiannessContext, RuntimeViewContext } from "../../App";
-import { SHRT_SIZE } from "c-viz/lib/constants";
-import { bytesToBigint } from "c-viz/lib/typing/representation";
+import { SHRT_SIZE } from "c-interpreter/lib/constants";
+import { bytesToBigint } from "c-interpreter/lib/typing/representation";
 import CodeMirror from "@uiw/react-codemirror";
 import { cpp } from "@codemirror/lang-cpp";
 
@@ -24,11 +24,13 @@ const FunctionDesignator: React.FC<FunctionDesignatorProps> = ({
   const endianness = useContext(EndiannessContext);
   const rt = useContext(RuntimeViewContext);
   let fnSource = "?";
+  let isBuiltin = false;
   if (rt) {
     const fnIdxBytes = rt.memory.getBytes(address, SHRT_SIZE, true);
-    const fnIdx = bytesToBigint(fnIdxBytes, isSigned(shortInt()), endianness);
-    const fnBody = rt.functions[Number(fnIdx)][1];
-    fnSource = fnBody.src;
+    const fnIdx = Number(bytesToBigint(fnIdxBytes, isSigned(shortInt()), endianness));
+    // Builtins are stored with a negative index and have no C source.
+    isBuiltin = fnIdx < 0;
+    fnSource = isBuiltin ? "built-in" : rt.functions[fnIdx][1].src;
   }
   return (
     <>
@@ -49,7 +51,7 @@ const FunctionDesignator: React.FC<FunctionDesignatorProps> = ({
           >
             <div>0x{decimalAddressToHex(address)}</div>
             <div className="vr mx-1"></div>
-            <div className="text-truncate">{fnSource}</div>
+            <div className={"text-truncate" + (isBuiltin ? " fst-italic" : "")}>{fnSource}</div>
           </div>
           <hr className="m-0" />
           <div className="d-flex w-100 justify-content-between">
@@ -130,12 +132,16 @@ const FunctionDesignator: React.FC<FunctionDesignatorProps> = ({
                   Source
                 </th>
                 <td className="py-2">
-                  <CodeMirror
-                    value={fnSource}
-                    extensions={[cpp()]}
-                    readOnly={true}
-                    basicSetup={{ lineNumbers: false }}
-                  />
+                  {isBuiltin ? (
+                    "Built into the interpreter; it has no C source."
+                  ) : (
+                    <CodeMirror
+                      value={fnSource}
+                      extensions={[cpp()]}
+                      readOnly={true}
+                      basicSetup={{ lineNumbers: false }}
+                    />
+                  )}
                 </td>
               </tr>
             </tbody>

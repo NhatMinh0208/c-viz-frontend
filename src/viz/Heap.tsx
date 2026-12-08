@@ -1,5 +1,5 @@
 import React from "react";
-import { HeapEntry } from "c-viz/lib/interpreter/heap";
+import { HeapEntry } from "c-interpreter/lib/interpreter/heap";
 import HeapAllocation from "./components/HeapAllocation";
 
 interface HeapProps {

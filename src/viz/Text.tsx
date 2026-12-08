@@ -1,6 +1,6 @@
 import React, { Key } from "react";
-import { TextAndData as TextAndDataType } from "c-viz/lib/interpreter/runtime";
-import { isFunctionDesignator } from "c-viz/lib/interpreter/runtime";
+import { TextAndData as TextAndDataType } from "c-interpreter/lib/interpreter/runtime";
+import { isFunctionDesignator } from "c-interpreter/lib/interpreter/runtime";
 import FunctionDesignator from "./components/FunctionDesignator";
 
 interface TextProps {

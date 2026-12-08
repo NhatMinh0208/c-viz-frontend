@@ -1,21 +1,21 @@
-import { TemporaryObject as TemporaryObjectType } from "c-viz/lib/interpreter/object";
+import { TemporaryObject as TemporaryObjectType } from "c-interpreter/lib/interpreter/object";
 import {
   getTypeName,
   isFunctionTypeInfo,
   isObjectTypeInfo,
   isPointer,
-} from "c-viz/lib/typing/types";
+} from "c-interpreter/lib/typing/types";
 import React, { useContext, useEffect, useId, useRef } from "react";
-import { asArrayBuffer, displayBytes } from "../../utils/utils";
+import { displayBytes } from "../../utils/utils";
 import { displayValue, visualizeObject } from "../../utils/object";
 import {
   BytesDisplayContext,
   EndiannessContext,
   RuntimeViewContext,
 } from "../../App";
-import { SHRT_ALIGN } from "c-viz/lib/constants";
+import { SHRT_ALIGN } from "c-interpreter/lib/constants";
 import { Tooltip } from "bootstrap";
-import { HexEditor } from "hex-editor-react";
+import ObjectBytes from "./ObjectBytes";
 
 interface TemporaryObjectProps {
   data: TemporaryObjectType;
@@ -127,12 +127,7 @@ const TemporaryObject: React.FC<TemporaryObjectProps> = ({ data, isLast }) => {
               <tr>
                 <th scope="row">Object Representation</th>
                 <td className="w-75 text-break">
-                  <HexEditor
-                    data={asArrayBuffer(bytes)}
-                    offsetBase={2}
-                    dataBase={2}
-                    bytesPerLine={4}
-                  />
+                  <ObjectBytes bytes={bytes} format={bytesDisplayOpt} />
                 </td>
               </tr>
               <tr>
